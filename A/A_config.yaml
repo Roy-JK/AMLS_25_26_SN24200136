@@ -1,0 +1,100 @@
+# ==============================================================================
+# Model A: Support Vector Machine (SVM) Configuration
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# 0. Task Selector
+# ------------------------------------------------------------------------------
+task_name: "A" # Dispatch key for main.py
+
+# ------------------------------------------------------------------------------
+# 1. Experiment Setup
+# ------------------------------------------------------------------------------
+project_name: "AMLS_SVM_Experiment" # String. Free text.
+experiment_name: "SVM_RBF_PCA" # String. Used in output folder name.
+random_seed: 42 # Integer. Fixes seed for reproducibility.
+
+# ------------------------------------------------------------------------------
+# 2. Data & Budget
+# ------------------------------------------------------------------------------
+data:
+  dataset_root: "../Datasets/BreastMNIST" # String. Relative/absolute path to dataset root (MedMNIST cache).
+
+  # [Training Budget - Sample Size] Select one value (0,1].
+  # Ratio of training data to use. 1.0 = 100% of training split.
+  subset_ratio: 1.0 # Float: 0.0 < x <= 1.0
+
+  augmentation:
+    enabled: false # Boolean. Apply augmentation before feature extraction?
+    factor: 1 # Integer. Expand dataset size by N times.
+
+    # [Select Multiple]
+    # List of augmentations to apply. Options supported in code:
+    #   - "RandomHorizontalFlip": mirror with prob p.
+    #   - "RandomRotation": rotate within +/- degrees.
+    #   - "GaussianNoise": add noise with std (post-tensor).
+    types:
+      - name: "RandomHorizontalFlip"
+        p: 0.5
+      - name: "RandomRotation"
+        degrees: 15
+      - name: "GaussianNoise"
+        std: 0.05
+
+# ------------------------------------------------------------------------------
+# 3. Feature Pipeline
+# ------------------------------------------------------------------------------
+features:
+  # [Scaling Method]
+  # [Select One] Options:
+  #   - "standard": zero mean/unit variance (best for SVM-RBF)
+  #   - "minmax": scale to [0,1]
+  #   - "none": no scaling
+  scaling: "standard"
+
+  # [Feature Extraction Method]
+  # [Select One] Options:
+  #   - "flatten": raw pixels to 1D vector
+  #   - "pca": dimensionality reduction
+  #   - "hog": Histogram of Oriented Gradients (texture)
+  method: "pca"
+
+  params:
+    # If method == "pca":
+    # [Model Capacity] Target dimensions (e.g., 20/50/100). Code auto-adjusts to avoid CV errors.
+    pca_n_components: 50
+
+    # If method == "hog":
+    hog_orientations: 9 # Integer. Orientation bins.
+    hog_pixels_per_cell: [8, 8] # List [h, w]. Size of cell for gradient histogram.
+    hog_cells_per_block: [2, 2] # List [h, w]. Number of cells per block for normalization.
+
+# ------------------------------------------------------------------------------
+# 4. Model Hyperparameters
+# ------------------------------------------------------------------------------
+model:
+  type: "SVC" # Select One. Supported: "SVC".
+
+  # [Kernel Type] Select One:
+  #   - "linear": no gamma term
+  #   - "poly": polynomial kernel (uses gamma)
+  #   - "rbf": radial basis (uses gamma)
+  #   - "sigmoid": sigmoid kernel (uses gamma)
+  kernel: "rbf"
+
+  # [Model Capacity - C] Float. Larger => lower bias, higher variance.
+  C: 1.0
+
+  # [Model Capacity - Gamma] Used when kernel is NOT "linear" (i.e., poly/rbf/sigmoid).
+  # Options: "scale" | "auto" | float value.
+  gamma: "scale"
+
+  # [Training Budget - Iterations] -1 for no limit.
+  max_iter: -1
+
+# ------------------------------------------------------------------------------
+# 5. Output
+# ------------------------------------------------------------------------------
+output:
+  results_dir: "A_results" # Folder under A/ to store outputs.
+  save_model: true # Boolean. Save trained sklearn pipeline to disk?

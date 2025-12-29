@@ -1,0 +1,259 @@
+%          spconf.sty  - ICASSP/ICIP LaTeX style file, and
+%          IEEEbib.bst - IEEE bibliography style file.
+% --------------------------------------------------------------------------
+\documentclass{article}
+\usepackage{spconf,amsmath,graphicx,tabularx}
+\usepackage{booktabs}
+\usepackage{hyperref}
+
+% Title.
+% ------
+\title{Applied Machine Learning Systems (ELEC0134) 25/26 Report}
+\name{SN: 24200136}
+\address{}
+%
+\begin{document}
+%
+\maketitle
+%
+\begin{abstract}
+This report studies breast ultrasound image classification on BreastMNIST \cite{Yang_2023} using two contrasting approaches: (A) a classical feature-based Support Vector Machine (SVM) classifier \cite{Cortes_1995} and (B) an end-to-end Convolutional Neural Network (CNN) \cite{Lecun_1998}.
+We implement reproducible, configuration-driven pipelines with a fixed train/validation/test protocol and evaluate Accuracy, Precision, Recall, F1-score, ROC--AUC and runtime efficiency.
+Following the coursework requirements, we analyse the effect of (i) model capacity/complexity, (ii) data augmentation, and (iii) training budget (samples/epochs and measured runtime).
+Results show a consistent trade-off between precision and recall across the two model families, with augmentation playing a crucial role for CNN generalisation.
+All experiments produce JSON metrics, plots, and model artefacts to support downstream aggregation and reporting.
+\footnote{Code repository link (required by coursework): \url{<INSERT_PUBLIC_REPO_LINK_HERE>}}
+\end{abstract}
+%
+\begin{keywords}
+BreastMNIST, medical imaging, support vector machines, convolutional neural networks, data augmentation
+\end{keywords}
+%
+
+\section{Introduction}
+\label{sec:intro}
+Medical image classification often requires strong generalisation under limited labelled data, and clinical decisions depend on both false negatives and false positives.
+Breast ultrasound is a representative modality where robustness to appearance changes and acquisition noise is essential.
+This report compares a classical pipeline (hand-crafted features + SVM) against a deep learning pipeline (CNN) on BreastMNIST \cite{Yang_2023}.
+Beyond test accuracy, we analyse error trade-offs through confusion matrices and ROC curves, and we explicitly study three practical knobs required by the assignment: model capacity, data augmentation, and training budget.
+
+\section{Literature survey}
+\label{sec:lite}
+Support Vector Machines (SVMs) remain competitive for small to medium-sized datasets and can be combined with feature extraction such as PCA and HOG \cite{Cortes_1995,Dalal}.
+Deep CNNs learn hierarchical features directly from pixels and have become the standard in visual recognition \cite{Lecun_1998,He_2016}.
+For limited data regimes, data augmentation is widely used to improve invariances and reduce overfitting \cite{Shorten_2019}.
+Our implementation uses PyTorch for deep learning and scikit-learn for classical ML \cite{Paszke_2019,Pedregosa_2011}.
+
+\section{Description of models}
+\label{sec:models}
+\subsection{Model A (SVM)}
+\label{ssec:models_A}
+Model A is a supervised binary classifier built as a scikit-learn pipeline:
+(i) optional feature extraction (flatten / PCA / HOG) and scaling, followed by
+(ii) an SVM classifier \cite{Cortes_1995}.
+We treat SVM capacity mainly through the regularisation parameter $C$ (and kernel choice).
+Because SVM training is not epoch-based, we use learning curves (score vs. number of training samples) to diagnose under/overfitting.
+
+\subsection{Model B (CNN)}
+\label{ssec:models_B}
+Model B is an end-to-end CNN trained with cross-entropy loss.
+We support a lightweight custom CNN, LeNet-style CNN \cite{Lecun_1998}, and ResNet18 \cite{He_2016}.
+Capacity is explored by changing the network architecture and width (hidden channel sizes).
+Training budget is controlled by the number of epochs and the training sample subset size.
+
+\section{Implementation}
+\label{sec:impl}
+\subsection{Dataset}
+\label{ssec:impl_dataset}
+We use BreastMNIST \cite{Yang_2023}, a MedMNIST v2 dataset derived from breast ultrasound images.
+The official split provides 546/78/156 samples for train/val/test respectively, with class imbalance (label 1 is the majority class: train 399 vs 147, val 57 vs 21, test 114 vs 42).
+Images are resized to $1\times 28\times 28$ and normalised to $[0,1]$.
+We optionally apply stochastic augmentation on the training split only (horizontal flip, rotation, and color jitter where enabled).
+
+\IfFileExists{generated/images/fig1_dataset_distribution.png}{
+\begin{figure}[htb]
+\centering
+\includegraphics[width=0.48\textwidth]{generated/images/fig1_dataset_distribution.png}
+\caption{BreastMNIST label distribution across train/val/test.}
+\label{fig:dataset_dist}
+\end{figure}
+}{}
+
+\IfFileExists{generated/images/fig10_sample_grid.png}{
+\begin{figure}[htb]
+\centering
+\includegraphics[width=0.48\textwidth]{generated/images/fig10_sample_grid.png}
+\caption{Qualitative samples: benign (top) and malignant (bottom), raw (left of each pair) vs.\ augmented (right).}
+\label{fig:sample_grid}
+\end{figure}
+}{}
+
+\subsection{Metrics and reporting}
+\label{ssec:impl_metrics}
+For each run, we compute Accuracy, Precision, Recall and F1-score on train/val/test, and we store confusion matrices for error analysis.
+ROC curves and AUC values provide threshold-free comparison for medical settings.
+Runtime is measured to estimate computational cost and efficiency.
+Each experiment automatically writes a \texttt{metrics.json} file (including configuration snapshot and confusion matrices) and saves plots and optional model artefacts under a time-stamped results directory.
+
+\subsection{Experiment automation}
+\label{ssec:impl_multi}
+To support batch experiments and reproducible reporting, \texttt{multi\_exp.py} performs controlled sweeps over model capacity, augmentation on/off, and training budgets (subset ratio and epochs), without generating temporary YAML files.
+It aggregates all \texttt{metrics.json} outputs into
+\texttt{Report/\allowbreak generated/\allowbreak tables/\allowbreak experiments\_summary.csv}
+and renders report-ready figures under
+\texttt{Report/\allowbreak generated/\allowbreak images}.
+
+\section{Experimental Results and Analysis}
+\label{sec:results}
+\subsection{Baseline runs}
+We first report baseline training diagnostics and confusion matrices (Figs.~\ref{fig:taskA_lc}--\ref{fig:taskB_cm}).
+The SVM baseline reaches 0.78 test accuracy with high recall (0.98) but modest precision (0.78), indicating a tendency to predict the positive class more often.
+The CNN baseline improves test accuracy to 0.82 and reduces false positives (25 vs. 32), yielding higher precision (0.82) while keeping recall high (0.97).
+These patterns are consistent with the confusion matrices in Figs.~\ref{fig:taskA_cm} and \ref{fig:taskB_cm}.
+The SVM learning curve (Fig.~\ref{fig:taskA_lc}) shows training accuracy decreasing while validation accuracy increases with more data (train 0.86, val 0.82 at the largest size), suggesting mild variance and that additional data still helps.
+
+\IfFileExists{generated/images/fig2_taskA_learning_curve.png}{
+\begin{figure}[htb]
+\centering
+\includegraphics[width=0.48\textwidth]{generated/images/fig2_taskA_learning_curve.png}
+\caption{Task A learning curve (SVM): mean train/validation accuracy vs. number of training samples.}
+\label{fig:taskA_lc}
+\end{figure}
+}{}
+
+\IfFileExists{generated/images/fig3_taskA_confusion_matrix.png}{
+\begin{figure}[htb]
+\centering
+\includegraphics[width=0.38\textwidth]{generated/images/fig3_taskA_confusion_matrix.png}
+\caption{Task A test confusion matrix.}
+\label{fig:taskA_cm}
+\end{figure}
+}{}
+
+\IfFileExists{generated/images/fig4_taskB_loss_curve.png}{
+\begin{figure}[htb]
+\centering
+\includegraphics[width=0.48\textwidth]{generated/images/fig4_taskB_loss_curve.png}
+\caption{Task B loss curve (CNN): training and validation loss across epochs.}
+\label{fig:taskB_loss}
+\end{figure}
+}{}
+
+\IfFileExists{generated/images/fig5_taskB_accuracy_curve.png}{
+\begin{figure}[htb]
+\centering
+\includegraphics[width=0.48\textwidth]{generated/images/fig5_taskB_accuracy_curve.png}
+\caption{Task B accuracy curve (CNN): training and validation accuracy across epochs.}
+\label{fig:taskB_acc}
+\end{figure}
+}{}
+
+\IfFileExists{generated/images/fig6_taskB_confusion_matrix.png}{
+\begin{figure}[htb]
+\centering
+\includegraphics[width=0.38\textwidth]{generated/images/fig6_taskB_confusion_matrix.png}
+\caption{Task B test confusion matrix.}
+\label{fig:taskB_cm}
+\end{figure}
+}{}
+
+\subsection{Capacity, augmentation, and budget sweeps}
+Figures~\ref{fig:taskA_ablation} and \ref{fig:taskB_ablation} summarise the three required analyses for Tasks A and B respectively.
+In addition, Fig.~\ref{fig:cost_tradeoff} relates test accuracy to measured wall-clock time as a proxy for computational cost.
+For Task A, increasing $C$ from 0.1 to 1.0 yields a clear gain (0.73 $\rightarrow$ 0.78), while further increases to 10.0 provide no additional benefit, indicating diminishing returns once the margin is sufficiently flexible.
+Reducing training data from full to 25\% decreases accuracy (0.78 $\rightarrow$ 0.76), but gains saturate by 50\%, implying a relatively data-efficient SVM.
+Augmentation offers a modest improvement for SVM (0.78 $\rightarrow$ 0.81), consistent with feature-based models being less sensitive to photometric changes.
+
+For Task B, model capacity increases the parameter count by an order of magnitude, yet test accuracy remains around 0.82--0.83, suggesting the dataset is the limiting factor rather than model expressiveness.
+Training budget is non-monotonic (10 epochs: 0.81, 30 epochs: 0.76, 50 epochs: 0.82), highlighting the need for early stopping and validation-based selection.
+Augmentation is critical for CNN generalisation: disabling it drops accuracy from 0.82 to 0.47, indicating strong overfitting without synthetic diversity.
+On efficiency, SVM runs average 1.4\,s while CNN runs average 23.9\,s, so the accuracy gains of CNN must be weighed against substantially higher cost.
+
+\IfFileExists{generated/images/fig7_taskA_ablation.png}{
+\begin{figure}[htb]
+\centering
+\includegraphics[width=0.48\textwidth]{generated/images/fig7_taskA_ablation.png}
+\caption{Task A ablation: (a) SVM capacity via $C$, (b) training budget via subset ratio, (c) augmentation on/off.}
+\label{fig:taskA_ablation}
+\end{figure}
+}{}
+
+\IfFileExists{generated/images/fig8_taskB_ablation.png}{
+\begin{figure}[htb]
+\centering
+\includegraphics[width=0.48\textwidth]{generated/images/fig8_taskB_ablation.png}
+\caption{Task B ablation: (a) capacity via parameter count, (b) training budget via epochs, (c) augmentation on/off.}
+\label{fig:taskB_ablation}
+\end{figure}
+}{}
+
+\IfFileExists{generated/images/fig9_cost_tradeoff.png}{
+\begin{figure}[htb]
+\centering
+\includegraphics[width=0.40\textwidth]{generated/images/fig9_cost_tradeoff.png}
+\caption{Test accuracy vs. wall-clock time (computational cost proxy).}
+\label{fig:cost_tradeoff}
+\end{figure}
+}{}
+
+\subsection{Qualitative and advanced diagnostics}
+Beyond scalar metrics, we provide qualitative inspection, threshold-based evaluation, and hyper-parameter landscape views.
+The sample grid (Fig.~\ref{fig:sample_grid}) confirms both classes are visually represented and that augmentation meaningfully perturbs texture and orientation.
+ROC curves (Fig.~\ref{fig:roc_auc}) highlight threshold trade-offs and AUC, a standard medical metric; the legend reports the AUC values for direct comparison.
+The radar chart (Fig.~\ref{fig:radar}) jointly compares Accuracy/Precision/Recall/F1 and efficiency (inverse runtime), exposing trade-offs that are not visible in single metrics.
+The hyper-parameter heatmap (Fig.~\ref{fig:heatmap}) visualises how SVM test accuracy varies with PCA dimensionality and $C$, with a plateau at moderate PCA dimensions and $C \ge 1.0$.
+
+\IfFileExists{generated/images/fig11_roc_auc.png}{
+\begin{figure}[htb]
+\centering
+\includegraphics[width=0.48\textwidth]{generated/images/fig11_roc_auc.png}
+\caption{ROC curves and AUC for Task A (SVM) and Task B (CNN).}
+\label{fig:roc_auc}
+\end{figure}
+}{}
+
+\IfFileExists{generated/images/fig12_radar.png}{
+\begin{figure}[htb]
+\centering
+\includegraphics[width=0.48\textwidth]{generated/images/fig12_radar.png}
+\caption{Radar plot comparing multi-metric performance (normalised) and efficiency.}
+\label{fig:radar}
+\end{figure}
+}{}
+
+\IfFileExists{generated/images/fig13_svm_heatmap.png}{
+\begin{figure}[htb]
+\centering
+\includegraphics[width=0.48\textwidth]{generated/images/fig13_svm_heatmap.png}
+\caption{SVM test accuracy heatmap vs.\ PCA components and $C$.}
+\label{fig:heatmap}
+\end{figure}
+}{}
+
+\subsection{Summary table}
+We report the best test metrics (per task) found in the automated sweeps in Table~\ref{tab:best_results}.
+
+\begin{table}[htb]
+\centering
+\IfFileExists{generated/tables/tab_best_results.tex}{
+\input{generated/tables/tab_best_results.tex}
+}{\begin{tabularx}{0.48\textwidth}{lcccc}\toprule Model (test) & Acc & Prec & Rec & F1 \\\\ \midrule (run multi\_exp.py) \\\\ \bottomrule \end{tabularx}}
+\caption{Best test metrics per task from batch experiments.}
+\label{tab:best_results}
+\end{table}
+
+\section{Discussion and Conclusion}
+\label{sec:conc}
+Table~\ref{tab:best_results} shows the best test metrics across sweeps: the SVM achieves higher recall (0.98) but lower precision (0.81), while the CNN improves precision (0.92) with slightly lower recall (0.84).
+If the positive class corresponds to clinically critical cases, the SVM may be preferable for sensitivity, whereas the CNN offers fewer false alarms and better precision.
+Overall, we implemented two end-to-end pipelines on BreastMNIST and analysed how performance changes with model capacity, augmentation, and training budget.
+The SVM provides a strong and efficient baseline with interpretable learning curves, while the CNN benefits substantially from augmentation and higher computational budget.
+Limitations include class imbalance, small dataset size, and the absence of calibrated probability estimates.
+Future work should incorporate class-weighting, cross-validation, and calibration (e.g., Platt scaling) to better align model outputs with clinical decision thresholds.
+
+% References should be produced using the bibtex program from suitable BiBTeX files.
+% -------------------------------------------------------------------------
+\bibliographystyle{IEEEbib}
+\bibliography{refs}
+
+\end{document}

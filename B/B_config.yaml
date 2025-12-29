@@ -1,0 +1,98 @@
+# ==============================================================================
+# Model B: Convolutional Neural Network (CNN) Configuration
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# 0. Task Selector
+# ------------------------------------------------------------------------------
+task_name: "B"                               # Dispatch key for main.py
+
+# ------------------------------------------------------------------------------
+# 1. Environment
+# ------------------------------------------------------------------------------
+project_name: "AMLS_CNN_Experiment"          # String. Free text.
+experiment_name: "CNN_Run1"                  # String. Used in output folder name.
+random_seed: 42                              # Integer. Fixes seed for reproducibility.
+device: "cpu"                                # Select One: "cpu" | "cuda"
+
+# ------------------------------------------------------------------------------
+# 2. Data & Augmentation
+# ------------------------------------------------------------------------------
+data:
+  dataset_root: "../Datasets/BreastMNIST"    # String. Relative/absolute path to dataset root (MedMNIST cache).
+  batch_size: 32                             # Integer (e.g., 16, 32, 64)
+  num_workers: 0                             # Integer. 0 for Windows/CPU compatibility.
+  subset_ratio: 1.0                          # Float: 0.0 < x <= 1.0 (training budget)
+
+  augmentation:
+    enabled: true                            # Boolean. Apply the list below?
+
+    # [Select Multiple] Code applies every transform listed in 'types'.
+    # Supported options:
+    #   - "RandomHorizontalFlip": mirror with prob p.
+    #   - "RandomRotation": rotate within +/- degrees.
+    #   - "ColorJitter": tweak brightness/contrast.
+    #   - "GaussianBlur": blur with kernel_size/sigma.
+    types:
+      - name: "RandomHorizontalFlip"
+        p: 0.5                               # param: probability
+      - name: "RandomRotation"
+        degrees: 15                          # param: max degrees (-15 to +15)
+      # - name: "ColorJitter"                # Optional: uncomment to use
+      #   brightness: 0.2                    # param
+      #   contrast: 0.2                      # param
+      # - name: "GaussianBlur"               # Optional: uncomment to use
+      #   kernel_size: 3                     # param (must be odd)
+      #   sigma: [0.1, 2.0]                  # param range
+
+# ------------------------------------------------------------------------------
+# 3. Model Architecture
+# ------------------------------------------------------------------------------
+model:
+  # [Architecture Selection]
+  # [Select One] Options:
+  #   - "SimpleCNN": custom lightweight stack
+  #   - "ResNet18": torchvision resnet18 (no pretrained weights here)
+  #   - "LeNet": classic LeNet-5 style
+  name: "SimpleCNN"
+
+  # Params usage by architecture:
+  # - SimpleCNN: uses all fields below.
+  # - ResNet18: uses input_channels + num_classes (hidden_units, dropout_rate ignored).
+  # - LeNet: uses input_channels + num_classes (hidden_units, dropout_rate ignored).
+  params:
+    input_channels: 1                       # Integer: 1 for Grayscale
+    num_classes: 2                          # Integer: e.g., 2 for binary classification
+    hidden_units: [32, 64, 128]             # List[int]. Network width/depth.
+    dropout_rate: 0.25                      # Float: 0.0 to 1.0
+
+  # --- Examples (commented out) ---
+  # name: "ResNet18"
+  # params:
+  #   input_channels: 1
+  #   num_classes: 2
+  #
+  # name: "LeNet"
+  # params:
+  #   input_channels: 1
+  #   num_classes: 2
+
+# ------------------------------------------------------------------------------
+# 4. Training Strategy
+# ------------------------------------------------------------------------------
+training:
+  epochs: 50                                # Integer
+  optimizer: "Adam"                         # Select One: "Adam" | "SGD" | "RMSprop"
+  learning_rate: 0.001                      # Float (e.g., 1e-3)
+
+  early_stopping:
+    enabled: true                           # Boolean
+    patience: 10                            # Integer: epochs to wait before stopping
+    monitor: "val_loss"                     # Metric to watch (code monitors val_loss)
+
+# ------------------------------------------------------------------------------
+# 5. Output
+# ------------------------------------------------------------------------------
+output:
+  results_dir: "B_results"                  # Folder under B/ to store outputs
+  save_checkpoint: true                     # Boolean. Save best model weights?
