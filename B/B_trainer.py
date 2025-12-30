@@ -3,6 +3,7 @@ from typing import Dict, Tuple
 
 import matplotlib.pyplot as plt
 import torch
+import numpy as np
 from torch import nn
 from sklearn import metrics
 from sklearn.metrics import ConfusionMatrixDisplay
@@ -119,15 +120,27 @@ def _plot_confusion_matrices(
 ) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
     labels = labels or [0, 1]
+    label_names = {0: "malignant (0)", 1: "non-malignant (1)"}
+    display_labels = [label_names.get(int(l), str(l)) for l in labels]
     for split, pairs in y_true_pred.items():
         y_true = pairs["true"]
         y_pred = pairs["pred"]
         cm = metrics.confusion_matrix(y_true, y_pred, labels=labels)
-        disp = ConfusionMatrixDisplay(confusion_matrix=cm, display_labels=labels)
-        disp.plot(cmap="Blues", colorbar=False)
+        disp = ConfusionMatrixDisplay(confusion_matrix=cm, display_labels=display_labels)
+        disp.plot(cmap="Blues", colorbar=False, values_format="d")
         plt.title(f"{split.capitalize()} Confusion Matrix")
         plt.tight_layout()
         plt.savefig(output_dir / f"{split}_confusion_matrix.png")
+        plt.close()
+
+        cm_norm = cm.astype(float)
+        row_sums = cm_norm.sum(axis=1, keepdims=True)
+        cm_norm = np.divide(cm_norm, row_sums, out=np.zeros_like(cm_norm), where=row_sums != 0)
+        disp_norm = ConfusionMatrixDisplay(confusion_matrix=cm_norm, display_labels=display_labels)
+        disp_norm.plot(cmap="Blues", colorbar=False, values_format=".2f")
+        plt.title(f"{split.capitalize()} Confusion Matrix (Normalized)")
+        plt.tight_layout()
+        plt.savefig(output_dir / f"{split}_confusion_matrix_norm.png")
         plt.close()
 
 

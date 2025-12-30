@@ -20,7 +20,7 @@ import numpy as np
 import yaml
 import torch
 from medmnist import BreastMNIST
-from sklearn.metrics import roc_curve, auc
+from sklearn.metrics import roc_curve, auc, precision_recall_curve, average_precision_score
 import json
 
 from A.A_trainer import run_experiment as run_a
@@ -51,6 +51,11 @@ FIG = {
     "roc": "fig11_roc_auc.png",
     "radar": "fig12_radar.png",
     "heatmap": "fig13_svm_heatmap.png",
+    "feature_pipeline": "fig14_feature_pipeline.png",
+    "pr_curve": "fig15_pr_curve.png",
+    "b_subset": "fig16_taskB_subset_budget.png",
+    "a_cm_test_norm": "fig17_taskA_confusion_matrix_norm.png",
+    "b_cm_test_norm": "fig18_taskB_confusion_matrix_norm.png",
 }
 
 
@@ -103,7 +108,9 @@ def dataset_overview() -> None:
     plt.bar([i - 0.2 for i in x], cnt_train.values, width=0.2, label="train")
     plt.bar(x, cnt_val.values, width=0.2, label="val")
     plt.bar([i + 0.2 for i in x], cnt_test.values, width=0.2, label="test")
-    plt.xticks(list(x), [str(int(l)) for l in labels])
+    label_names = {0: "malignant (0)", 1: "non-malignant (1)"}
+    xticks = [label_names.get(int(l), str(int(l))) for l in labels]
+    plt.xticks(list(x), xticks)
     plt.xlabel("Class label")
     plt.ylabel("Count")
     plt.title("BreastMNIST label distribution")
@@ -461,52 +468,8 @@ def _plot_heatmap(df_test: pd.DataFrame) -> None:
 
 
 def _plot_roc(a_run: Dict[str, Any], b_run: Dict[str, Any]) -> None:
-    # Task A ROC
-    def svm_scores(run: Dict[str, Any]) -> Tuple[np.ndarray, np.ndarray]:
-        import joblib
-
-        model_path = Path(run["run_dir"]) / "svm_pipeline.joblib"
-        if not model_path.exists():
-            return None, None
-        clf = joblib.load(model_path)
-        ds_root = Path(run["metrics"]["dataset_root"])
-        ds = BreastMNIST(split="test", download=True, root=ds_root, transform=None)
-        imgs = ds.imgs.astype(np.float32) / 255.0
-        labels = ds.labels.squeeze()
-        probs = clf.predict_proba(imgs)[:, 1]
-        return labels, probs
-
-    # Task B ROC
-    def cnn_scores(run: Dict[str, Any]) -> Tuple[np.ndarray, np.ndarray]:
-        cfg = run["config"]
-        ds_root = Path(run["metrics"]["dataset_root"])
-        # build loaders without augmentation
-        train_loader, val_loader, test_loader = get_dataloaders(
-            dataset_root=ds_root,
-            batch_size=int(cfg.get("data", {}).get("batch_size", 32)),
-            num_workers=int(cfg.get("data", {}).get("num_workers", 0)),
-            subset_ratio=float(cfg.get("data", {}).get("subset_ratio", 1.0)),
-            aug_cfg={"enabled": False},
-            seed=int(cfg.get("random_seed", 42)),
-        )
-        model = build_b_model(cfg["model"]["name"], cfg["model"].get("params", {}))
-        ckpt = Path(run["run_dir"]) / "best_model.pt"
-        if not ckpt.exists():
-            return None, None
-        state = torch.load(ckpt, map_location="cpu")
-        model.load_state_dict(state)
-        model.eval()
-        all_probs, all_labels = [], []
-        with torch.no_grad():
-            for images, labels in test_loader:
-                logits = model(images)
-                probs = torch.softmax(logits, dim=1)[:, 1]
-                all_probs.append(probs.numpy())
-                all_labels.append(labels.squeeze().numpy())
-        return np.concatenate(all_labels), np.concatenate(all_probs)
-
-    labels_a, probs_a = svm_scores(a_run)
-    labels_b, probs_b = cnn_scores(b_run)
+    labels_a, probs_a = _svm_scores(a_run)
+    labels_b, probs_b = _cnn_scores(b_run)
     plt.figure(figsize=(6, 5))
     if labels_a is not None:
         fpr, tpr, _ = roc_curve(labels_a, probs_a)
@@ -524,6 +487,135 @@ def _plot_roc(a_run: Dict[str, Any], b_run: Dict[str, Any]) -> None:
     plt.grid(True, linestyle="--", alpha=0.5)
     plt.tight_layout()
     plt.savefig(IMAGES_DIR / FIG["roc"])
+    plt.close()
+
+
+def _plot_pr_curve(a_run: Dict[str, Any], b_run: Dict[str, Any]) -> None:
+    """Precision-Recall curves for class-imbalance friendly evaluation."""
+    def pr_from_probs(labels, probs, label):
+        if labels is None:
+            return None
+        precision, recall, _ = precision_recall_curve(labels, probs)
+        ap = average_precision_score(labels, probs)
+        return precision, recall, ap, label
+
+    labels_a, probs_a = _svm_scores(a_run)
+    labels_b, probs_b = _cnn_scores(b_run)
+
+    plt.figure(figsize=(6, 5))
+    curves = []
+    if labels_a is not None:
+        pa = pr_from_probs(labels_a, probs_a, "SVM")
+        if pa:
+            curves.append(pa)
+    if labels_b is not None:
+        pb = pr_from_probs(labels_b, probs_b, "CNN")
+        if pb:
+            curves.append(pb)
+    for precision, recall, ap, label in curves:
+        plt.plot(recall, precision, label=f"{label} (AP={ap:.2f})")
+    plt.xlabel("Recall")
+    plt.ylabel("Precision")
+    plt.title("Precision-Recall curves (Task A vs Task B)")
+    plt.grid(True, linestyle="--", alpha=0.5)
+    plt.legend()
+    plt.tight_layout()
+    plt.savefig(IMAGES_DIR / FIG["pr_curve"])
+    plt.close()
+
+
+def _svm_scores(run: Dict[str, Any]) -> Tuple[np.ndarray, np.ndarray]:
+    import joblib
+
+    model_path = Path(run["run_dir"]) / "svm_pipeline.joblib"
+    if not model_path.exists():
+        return None, None
+    clf = joblib.load(model_path)
+    ds_root = Path(run["metrics"]["dataset_root"])
+    ds = BreastMNIST(split="test", download=True, root=ds_root, transform=None)
+    imgs = ds.imgs.astype(np.float32) / 255.0
+    labels = ds.labels.squeeze()
+    probs = clf.predict_proba(imgs)[:, 1]
+    return labels, probs
+
+
+def _cnn_scores(run: Dict[str, Any]) -> Tuple[np.ndarray, np.ndarray]:
+    cfg = run["config"]
+    ds_root = Path(run["metrics"]["dataset_root"])
+    # build loaders without augmentation
+    train_loader, val_loader, test_loader = get_dataloaders(
+        dataset_root=ds_root,
+        batch_size=int(cfg.get("data", {}).get("batch_size", 32)),
+        num_workers=int(cfg.get("data", {}).get("num_workers", 0)),
+        subset_ratio=float(cfg.get("data", {}).get("subset_ratio", 1.0)),
+        aug_cfg={"enabled": False},
+        seed=int(cfg.get("random_seed", 42)),
+    )
+    model = build_b_model(cfg["model"]["name"], cfg["model"].get("params", {}))
+    ckpt = Path(run["run_dir"]) / "best_model.pt"
+    if not ckpt.exists():
+        return None, None
+    state = torch.load(ckpt, map_location="cpu")
+    model.load_state_dict(state)
+    model.eval()
+    all_probs, all_labels = [], []
+    with torch.no_grad():
+        for images, labels in test_loader:
+            logits = model(images)
+            probs = torch.softmax(logits, dim=1)[:, 1]
+            all_probs.append(probs.numpy())
+            all_labels.append(labels.squeeze().numpy())
+    return np.concatenate(all_labels), np.concatenate(all_probs)
+
+
+def _plot_feature_pipeline(df_test: pd.DataFrame) -> None:
+    sub = df_test[(df_test["task"] == "A") & (df_test["study"] == "A_features")].copy()
+    if sub.empty:
+        return
+    # Aggregate accuracy and f1 plus runtime
+    sub["feature_method"] = sub["feature_method"].fillna("flatten")
+    metrics = (
+        sub.groupby("feature_method")
+        .agg({"accuracy": "mean", "f1": "mean", "run_time_sec": "mean"})
+        .reset_index()
+    )
+    fig, ax1 = plt.subplots(figsize=(6, 4))
+    width = 0.35
+    x = np.arange(len(metrics))
+    ax1.bar(x - width / 2, metrics["accuracy"], width=width, label="Accuracy")
+    ax1.bar(x + width / 2, metrics["f1"], width=width, label="F1")
+    ax1.set_xticks(x)
+    ax1.set_xticklabels(metrics["feature_method"])
+    ax1.set_ylabel("Score")
+    ax1.set_ylim(0, 1)
+    ax1.legend(loc="upper left")
+
+    ax2 = ax1.twinx()
+    ax2.plot(x, metrics["run_time_sec"], color="black", marker="o", label="Runtime (s)")
+    ax2.set_ylabel("Runtime (s)")
+    ax2.legend(loc="upper right")
+
+    plt.title("Task A: feature pipeline comparison")
+    plt.tight_layout()
+    plt.savefig(IMAGES_DIR / FIG["feature_pipeline"])
+    plt.close()
+
+
+def _plot_b_subset(df_test: pd.DataFrame) -> None:
+    sub = df_test[(df_test["task"] == "B") & (df_test["study"] == "B_subset")].copy()
+    if sub.empty:
+        return
+    sub = sub.sort_values("subset_ratio")
+    plt.figure(figsize=(6, 4))
+    plt.plot(sub["subset_ratio"], sub["accuracy"], marker="o", label="Accuracy")
+    plt.plot(sub["subset_ratio"], sub["f1"], marker="s", label="F1")
+    plt.xlabel("subset_ratio")
+    plt.ylabel("Score")
+    plt.title("Task B: data budget (subset_ratio) vs performance")
+    plt.grid(True, linestyle="--", alpha=0.5)
+    plt.legend()
+    plt.tight_layout()
+    plt.savefig(IMAGES_DIR / FIG["b_subset"])
     plt.close()
 
 
@@ -554,6 +646,10 @@ def main():
     _copy_if_exists(
         a_base["run_dir"] / "test_confusion_matrix.png", IMAGES_DIR / FIG["a_cm_test"]
     )
+    _copy_if_exists(
+        a_base["run_dir"] / "test_confusion_matrix_norm.png",
+        IMAGES_DIR / FIG["a_cm_test_norm"],
+    )
 
     b_base = run_task_b(
         base_b,
@@ -572,6 +668,10 @@ def main():
     )
     _copy_if_exists(
         b_base["run_dir"] / "test_confusion_matrix.png", IMAGES_DIR / FIG["b_cm_test"]
+    )
+    _copy_if_exists(
+        b_base["run_dir"] / "test_confusion_matrix_norm.png",
+        IMAGES_DIR / FIG["b_cm_test_norm"],
     )
 
     # -----------------------------
@@ -632,6 +732,37 @@ def main():
             records.extend(collect_record(run))
 
     # -----------------------------
+    # Task A feature pipeline study (raw vs PCA vs HOG)
+    # -----------------------------
+    feature_settings = [
+        ("flatten", {"method": "flatten", "params": {}}),
+        ("pca50", {"method": "pca", "params": {"pca_n_components": 50}}),
+        (
+            "hog",
+            {
+                "method": "hog",
+                "params": {
+                    "hog_orientations": 9,
+                    "hog_pixels_per_cell": [8, 8],
+                    "hog_cells_per_block": [2, 2],
+                },
+            },
+        ),
+    ]
+    for tag, feat_cfg in feature_settings:
+        run = run_task_a(
+            base_a,
+            {
+                "experiment_name": f"A_feat_{tag}",
+                "data": {"subset_ratio": 1.0, "augmentation": {"enabled": False}},
+                "features": feat_cfg,
+                "model": {"kernel": "rbf", "C": 1.0, "gamma": "scale"},
+            },
+            study="A_features",
+        )
+        records.extend(collect_record(run))
+
+    # -----------------------------
     # Task B sweeps
     # -----------------------------
     capacity_models = [
@@ -680,6 +811,19 @@ def main():
         )
         records.extend(collect_record(run))
 
+    for subset in [0.25, 0.5, 1.0]:
+        run = run_task_b(
+            base_b,
+            {
+                "experiment_name": f"B_subset_sub{subset}",
+                "data": {"subset_ratio": subset, "augmentation": {"enabled": True}},
+                "model": {"name": "SimpleCNN", "params": {"hidden_units": [32, 64, 128]}},
+                "training": {"epochs": 50, "early_stopping": {"enabled": True, "patience": 10}},
+            },
+            study="B_subset",
+        )
+        records.extend(collect_record(run))
+
     df = pd.DataFrame(records)
     csv_path = TABLES_DIR / "experiments_summary.csv"
     df.to_csv(csv_path, index=False)
@@ -692,6 +836,9 @@ def main():
     _plot_radar(df_test)
     _plot_heatmap(df_test)
     _plot_roc(a_base, b_base)
+    _plot_pr_curve(a_base, b_base)
+    _plot_feature_pipeline(df_test)
+    _plot_b_subset(df_test)
 
 
 if __name__ == "__main__":
