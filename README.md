@@ -1,52 +1,55 @@
-# AMLS 23-24 Coursework Scaffold
+# BreastMNIST Coursework Project
 
-This project provides two atomic training pipelines for the BreastMNIST dataset:
+This repository contains two reproducible pipelines for the BreastMNIST classification task and the LaTeX reports built from their outputs. Task A implements a classical SVM with configurable feature extractors, while Task B provides a CNN pipeline with training utilities and experiment automation.
 
-- **Task A (SVM)**: Classical pipeline with configurable feature extraction (flatten/PCA/HOG) and an SVM classifier. Produces a learning curve instead of epoch loss.
-- **Task B (CNN)**: PyTorch pipeline with configurable CNN architectures, full train/val/test loop, early stopping, and checkpointing.
+## Project Organization
+- `main.py`: CLI entrypoint that dispatches to Task A or Task B based on the config `task_name`.
+- `A/`: Task A (SVM) code.
+  - `A_config.yaml`: Default configuration for Task A.
+  - `A_data.py`: Loads BreastMNIST into numpy arrays with optional offline augmentation/subsampling.
+  - `A_features.py`: Feature extractors (flatten, PCA, HOG) and SVM pipeline builder.
+  - `A_trainer.py`: Training/evaluation loop for SVM, learning-curve plotting, confusion matrices, metrics serialization.
+  - `A_utils.py`: Utility helpers (seeding, metrics formatting, JSON/dir helpers).
+  - `multi_exp.py`: Batch runner to generate all figures/tables referenced in reports.
+  - `A_results/`: Time-stamped outputs from Task A runs (metrics, plots, optional model).
+- `B/`: Task B (CNN) code.
+  - `B_config.yaml`: Default configuration for Task B.
+  - `B_data.py`: PyTorch dataloaders with optional augmentation/subsampling.
+  - `B_models.py`: CNN architectures (SimpleCNN, LeNet, ResNet18 variants) and factory.
+  - `B_trainer.py`: Training/evaluation loop with early stopping, checkpoints, curves, confusion matrices.
+  - `B_utils.py`: Utility helpers (seeding, metrics formatting, JSON/dir helpers).
+  - `B_results/`: Time-stamped outputs from Task B runs (metrics, plots, optional checkpoint).
+- `Datasets/`: Download/cache target for MedMNIST BreastMNIST data.
+- `Report/`: LaTeX sources (`main.tex`, `cn_2_main.tex`, `cn_main.tex`, styles) and generated PDFs/logs.
+- `Code/report_assets/`: Tables/figures included by the LaTeX reports.
+- `Teacher's/`, `中文论文.docx`: Supplied reference material (not used by the code).
 
-## Repository Layout
-```
-├── A/                   # Task A: SVM
-│   ├── A_config.yaml
-│   ├── A_data.py, A_features.py, A_trainer.py, A_utils.py
-│   └── A_results/      # Outputs (folder names like experiment_mmddhhmmss)
-├── B/                   # Task B: CNN
-│   ├── B_config.yaml
-│   ├── B_data.py, B_models.py, B_trainer.py, B_utils.py
-│   └── B_results/      # Outputs (folder names like experiment_mmddhhmmss)
-├── Datasets/
-│   └── BreastMNIST/     # MedMNIST cache/download target
-├── main.py              # Entry point (dispatch only)
-└── README.md
-```
+## Requirements
+Python 3.9+ with the following packages:
+- Core: `numpy`, `pandas`, `pyyaml`, `matplotlib`, `joblib`
+- Classical ML: `scikit-learn`, `scikit-image` (for HOG features)
+- Deep Learning: `torch`, `torchvision`, `medmnist`
+- Experiment linting/formatting (optional): `pylint`
 
-## Dependencies
-- Python 3.9+
-- Core: `numpy`, `pandas` (optional for later aggregation), `pyyaml`, `matplotlib`, `scikit-learn`, `joblib`
-- SVM extras: `scikit-image` (only if HOG is selected)
-- CNN: `torch`, `torchvision`, `medmnist`
-
-Install with:
+Install via pip:
 ```bash
-pip install numpy pyyaml matplotlib scikit-learn joblib scikit-image torch torchvision medmnist
+python3 -m pip install numpy pandas pyyaml matplotlib joblib scikit-learn scikit-image torch torchvision medmnist pylint
 ```
 
-## Running Experiments
-Run everything from the project root:
-```bash
-# Run Task A then Task B sequentially using bundled configs
-python main.py
-```
-`main.py` automatically loads `A/A_config.yaml` and `B/B_config.yaml` and dispatches by `task_name`. Adjust configs to change behavior.
+## Setup and Usage
+1. Ensure `Datasets/` exists (created automatically) and run from the repo root.
+2. Run both tasks sequentially with bundled configs and produce report assets (default):
+   ```bash
+   python main.py
+   ```
+   This loads `A/A_config.yaml` and `B/B_config.yaml`, saves results under `A_results/` and `B/B_results/`, and then runs `A/multi_exp.py` to regenerate report figures/tables. No CLI flags are needed.
 
 ## Outputs
-Each run creates a time-stamped folder under `A_results/` or `B_results/` containing:
-- `metrics.json`: configuration snapshot, dataset info, accuracy/precision/recall/F1 (2 decimal precision), and losses.
-- Plots: `learning_curve.png` (SVM) or `loss_curve.png` + `accuracy_curve.png` (CNN).
-- Optional model artifacts: `svm_pipeline.joblib` or `best_model.pt` if enabled in the config.
+- Task A runs: `A_results/<run_id>/metrics.json`, `learning_curve.png`, confusion matrices, optional `svm_pipeline.joblib`.
+- Task B runs: `B_results/<run_id>/metrics.json`, `loss_curve.png`, `accuracy_curve.png`, confusion matrices, optional `best_model.pt`.
+- Reports include generated figures from `Report/generated/images/` and tables from `Report/generated/tables/`.
 
 ## Notes
-- BreastMNIST is auto-downloaded to `Datasets/BreastMNIST` via `medmnist` on first use.
-- `subset_ratio` lets you down-sample the training set for budget-controlled experiments.
-- All code and comments are kept in English; discussion and guidance can be in Chinese.
+- BreastMNIST downloads automatically to `Datasets/BreastMNIST` if missing.
+- Configs expose `subset_ratio`, augmentation toggles, model hyperparameters, and checkpoint options.
+- All code comments and documentation are in English for clarity.

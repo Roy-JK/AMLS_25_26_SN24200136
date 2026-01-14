@@ -11,18 +11,15 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import torch
-import torchvision.transforms as T
 import yaml
-from PIL import Image
 from medmnist import BreastMNIST
-from sklearn.metrics import auc, average_precision_score, precision_recall_curve, roc_curve
 
 from A.A_trainer import run_experiment as run_a
 from B.B_data import get_dataloaders
 from B.B_models import build_model as build_b_model
 from B.B_trainer import run_experiment as run_b
 
-PROJECT_ROOT = Path(__file__).resolve().parent
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 REPORT_ROOT = PROJECT_ROOT / "Report" / "generated"
 IMAGES_DIR = REPORT_ROOT / "images"
 TABLES_DIR = REPORT_ROOT / "tables"
@@ -34,20 +31,11 @@ FIG = {
     "a_learning_curve": "fig2_taskA_learning_curve.png",
     "a_cm_test": "fig3_taskA_confusion_matrix.png",
     "b_loss_curve": "fig4_taskB_loss_curve.png",
-    "b_acc_curve": "fig5_taskB_accuracy_curve.png",
     "b_cm_test": "fig6_taskB_confusion_matrix.png",
     "a_ablation": "fig7_taskA_ablation.png",
     "b_ablation": "fig8_taskB_ablation.png",
     "cost_tradeoff": "fig9_cost_tradeoff.png",
-    "sample_grid": "fig10_sample_grid.png",
-    "roc": "fig11_roc_auc.png",
-    "radar": "fig12_radar.png",
-    "heatmap": "fig13_svm_heatmap.png",
     "feature_pipeline": "fig14_feature_pipeline.png",
-    "pr_curve": "fig15_pr_curve.png",
-    "b_subset": "fig16_taskB_subset_budget.png",
-    "a_cm_test_norm": "fig17_taskA_confusion_matrix_norm.png",
-    "b_cm_test_norm": "fig18_taskB_confusion_matrix_norm.png",
 }
 
 
@@ -84,7 +72,7 @@ def latest_run_dir(root: Path, prefix: str) -> Path:
 
 
 def dataset_overview() -> None:
-    """Generate dataset distribution plot and sample grid."""
+    """Generate dataset distribution plot."""
     ds_root = PROJECT_ROOT / "Datasets" / "BreastMNIST"
     ds = BreastMNIST(split="train", download=True, root=ds_root, transform=None)
     val_ds = BreastMNIST(split="val", download=True, root=ds_root, transform=None)
@@ -116,7 +104,6 @@ def dataset_overview() -> None:
     plt.tight_layout()
     plt.savefig(IMAGES_DIR / FIG["dataset_dist"])
     plt.close()
-    _sample_grid()
 
 
 def _copy_if_exists(src: Path, dst: Path) -> None:
@@ -126,55 +113,6 @@ def _copy_if_exists(src: Path, dst: Path) -> None:
         dst.write_bytes(src.read_bytes())
 
 
-def _sample_grid() -> None:
-    """Create a qualitative grid comparing raw vs augmented samples."""
-    ds_root = PROJECT_ROOT / "Datasets" / "BreastMNIST"
-    ds = BreastMNIST(split="train", download=True, root=ds_root, transform=None)
-
-    benign = [img for img, label in zip(ds.imgs, ds.labels.squeeze()) if label == 1][:4]
-    malignant = [img for img, label in zip(ds.imgs, ds.labels.squeeze()) if label == 0][:4]
-
-    aug = T.Compose(
-        [
-            T.RandomHorizontalFlip(p=0.5),
-            T.RandomRotation(degrees=15),
-            T.ColorJitter(brightness=0.2, contrast=0.2),
-            T.ToTensor(),
-        ]
-    )
-
-    def to_tensor(img):
-        """Apply augmentation pipeline and return numpy array."""
-        if img.ndim == 2:
-            pil = Image.fromarray(img.astype(np.uint8), mode="L")
-        else:
-            pil = Image.fromarray(img.squeeze().astype(np.uint8), mode="L")
-        return aug(pil).squeeze().numpy()
-
-    rows = [("benign", benign), ("malignant", malignant)]
-    plt.figure(figsize=(8, 4))
-    idx = 1
-    for row_name, imgs in rows:
-        for j, img in enumerate(imgs):
-            # original
-            plt.subplot(2, 8, idx)
-            plt.imshow(img, cmap="gray")
-            plt.axis("off")
-            if j == 0:
-                plt.ylabel(row_name, fontsize=9)
-            idx += 1
-            # augmented
-            aug_img = to_tensor(img)
-            plt.subplot(2, 8, idx)
-            plt.imshow(aug_img, cmap="gray")
-            plt.axis("off")
-            if j == 0:
-                plt.title("aug", fontsize=9)
-            idx += 1
-    plt.suptitle("BreastMNIST samples: raw (left) vs. augmented (right)", fontsize=10)
-    plt.tight_layout()
-    plt.savefig(IMAGES_DIR / FIG["sample_grid"])
-    plt.close()
 
 
 def run_task_a(
@@ -416,125 +354,6 @@ def _write_best_table(df_test: pd.DataFrame, out_path: Path) -> None:
     out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def _plot_radar(df_test: pd.DataFrame) -> None:
-    """Plot radar chart comparing best Task A vs Task B metrics."""
-    best = (
-        df_test.sort_values(["task", "accuracy"], ascending=[True, False])
-        .groupby("task")
-        .head(1)
-        .copy()
-    )
-    if best.empty or len(best["task"].unique()) < 2:
-        return
-    metrics = ["accuracy", "precision", "recall", "f1"]
-    best["efficiency"] = 1.0 / best["run_time_sec"].replace(0, np.nan)
-    metrics.append("efficiency")
-    rows = []
-    for _, row in best.iterrows():
-        vals = [row[m] for m in metrics]
-        rows.append((row["task"], vals))
-    data = np.array([r[1] for r in rows], dtype=float)
-    # normalise per metric
-    max_vals = np.max(data, axis=0, keepdims=True)
-    data_norm = data / max_vals
-    labels = metrics
-    angles = np.linspace(0, 2 * np.pi, len(labels), endpoint=False).tolist()
-    angles += angles[:1]
-
-    plt.figure(figsize=(6, 6))
-    ax = plt.subplot(111, polar=True)
-    for (task, vals), norm in zip(rows, data_norm):
-        vals_cycle = norm.tolist()
-        vals_cycle += vals_cycle[:1]
-        ax.plot(angles, vals_cycle, label=f"Task {task}", linewidth=2)
-        ax.fill(angles, vals_cycle, alpha=0.15)
-    ax.set_xticks(angles[:-1])
-    ax.set_xticklabels(labels)
-    ax.set_yticklabels([])
-    ax.set_title("Multi-metric radar (normed to best per metric)")
-    ax.grid(True, linestyle="--", alpha=0.5)
-    plt.legend(loc="upper right", bbox_to_anchor=(1.2, 1.1))
-    plt.tight_layout()
-    plt.savefig(IMAGES_DIR / FIG["radar"])
-    plt.close()
-
-
-def _plot_heatmap(df_test: pd.DataFrame) -> None:
-    """Plot accuracy heatmap for PCA dims vs C (Task A)."""
-    sub = df_test[(df_test["task"] == "A") & (df_test["study"] == "A_heatmap")].copy()
-    if sub.empty:
-        return
-    pivot = sub.pivot_table(index="pca_n", columns="C", values="accuracy")
-    plt.figure(figsize=(6, 4))
-    sns = __import__("seaborn")
-    sns.heatmap(pivot, annot=True, fmt=".2f", cmap="viridis")
-    plt.title("Task A accuracy heatmap (PCA dims vs C)")
-    plt.ylabel("PCA components")
-    plt.xlabel("SVM C")
-    plt.tight_layout()
-    plt.savefig(IMAGES_DIR / FIG["heatmap"])
-    plt.close()
-
-
-def _plot_roc(a_run: Dict[str, Any], b_run: Dict[str, Any]) -> None:
-    """Plot ROC curves for SVM and CNN runs."""
-    labels_a, probs_a = _svm_scores(a_run)
-    labels_b, probs_b = _cnn_scores(b_run)
-    plt.figure(figsize=(6, 5))
-    if labels_a is not None:
-        fpr, tpr, _ = roc_curve(labels_a, probs_a)
-        auc_a = auc(fpr, tpr)
-        plt.plot(fpr, tpr, label=f"SVM (AUC={auc_a:.2f})")
-    if labels_b is not None:
-        fpr, tpr, _ = roc_curve(labels_b, probs_b)
-        auc_b = auc(fpr, tpr)
-        plt.plot(fpr, tpr, label=f"CNN (AUC={auc_b:.2f})")
-    plt.plot([0, 1], [0, 1], "k--", alpha=0.6)
-    plt.xlabel("False Positive Rate")
-    plt.ylabel("True Positive Rate")
-    plt.title("ROC curves (Task A vs Task B)")
-    plt.legend()
-    plt.grid(True, linestyle="--", alpha=0.5)
-    plt.tight_layout()
-    plt.savefig(IMAGES_DIR / FIG["roc"])
-    plt.close()
-
-
-def _plot_pr_curve(a_run: Dict[str, Any], b_run: Dict[str, Any]) -> None:
-    """Plot precision-recall curves for SVM and CNN runs."""
-    def pr_from_probs(labels, probs, label):
-        """Build PR arrays and average precision for a model."""
-        if labels is None:
-            return None
-        precision, recall, _ = precision_recall_curve(labels, probs)
-        ap = average_precision_score(labels, probs)
-        return precision, recall, ap, label
-
-    labels_a, probs_a = _svm_scores(a_run)
-    labels_b, probs_b = _cnn_scores(b_run)
-
-    plt.figure(figsize=(6, 5))
-    curves = []
-    if labels_a is not None:
-        pa = pr_from_probs(labels_a, probs_a, "SVM")
-        if pa:
-            curves.append(pa)
-    if labels_b is not None:
-        pb = pr_from_probs(labels_b, probs_b, "CNN")
-        if pb:
-            curves.append(pb)
-    for precision, recall, ap, label in curves:
-        plt.plot(recall, precision, label=f"{label} (AP={ap:.2f})")
-    plt.xlabel("Recall")
-    plt.ylabel("Precision")
-    plt.title("Precision-Recall curves (Task A vs Task B)")
-    plt.grid(True, linestyle="--", alpha=0.5)
-    plt.legend()
-    plt.tight_layout()
-    plt.savefig(IMAGES_DIR / FIG["pr_curve"])
-    plt.close()
-
-
 def _svm_scores(run: Dict[str, Any]) -> Tuple[np.ndarray, np.ndarray]:
     """Load SVM pipeline and return labels/probabilities on test split."""
     model_path = Path(run["run_dir"]) / "svm_pipeline.joblib"
@@ -613,25 +432,6 @@ def _plot_feature_pipeline(df_test: pd.DataFrame) -> None:
     plt.close()
 
 
-def _plot_b_subset(df_test: pd.DataFrame) -> None:
-    """Plot Task B performance as subset_ratio varies."""
-    sub = df_test[(df_test["task"] == "B") & (df_test["study"] == "B_subset")].copy()
-    if sub.empty:
-        return
-    sub = sub.sort_values("subset_ratio")
-    plt.figure(figsize=(6, 4))
-    plt.plot(sub["subset_ratio"], sub["accuracy"], marker="o", label="Accuracy")
-    plt.plot(sub["subset_ratio"], sub["f1"], marker="s", label="F1")
-    plt.xlabel("subset_ratio")
-    plt.ylabel("Score")
-    plt.title("Task B: data budget (subset_ratio) vs performance")
-    plt.grid(True, linestyle="--", alpha=0.5)
-    plt.legend()
-    plt.tight_layout()
-    plt.savefig(IMAGES_DIR / FIG["b_subset"])
-    plt.close()
-
-
 def main():
     """Entry point to generate experiments, figures, and tables."""
     # pylint: disable=too-many-locals,too-many-statements
@@ -659,13 +459,9 @@ def main():
     records.extend(collect_record(a_base))
     _copy_if_exists(a_base["run_dir"] / "learning_curve.png", IMAGES_DIR / FIG["a_learning_curve"])
     _copy_if_exists(
-        a_base["run_dir"] / "test_confusion_matrix.png", IMAGES_DIR / FIG["a_cm_test"]
+        a_base["run_dir"] / "test_confusion_matrix.png",
+        IMAGES_DIR / FIG["a_cm_test"],
     )
-    _copy_if_exists(
-        a_base["run_dir"] / "test_confusion_matrix_norm.png",
-        IMAGES_DIR / FIG["a_cm_test_norm"],
-    )
-
     b_base = run_task_b(
         base_b,
         {
@@ -679,14 +475,7 @@ def main():
     records.extend(collect_record(b_base))
     _copy_if_exists(b_base["run_dir"] / "loss_curve.png", IMAGES_DIR / FIG["b_loss_curve"])
     _copy_if_exists(
-        b_base["run_dir"] / "accuracy_curve.png", IMAGES_DIR / FIG["b_acc_curve"]
-    )
-    _copy_if_exists(
         b_base["run_dir"] / "test_confusion_matrix.png", IMAGES_DIR / FIG["b_cm_test"]
-    )
-    _copy_if_exists(
-        b_base["run_dir"] / "test_confusion_matrix_norm.png",
-        IMAGES_DIR / FIG["b_cm_test_norm"],
     )
 
     # -----------------------------
@@ -730,21 +519,6 @@ def main():
             study="A_augmentation",
         )
         records.extend(collect_record(run))
-
-    # Heatmap sweep (PCA dims x C) for visualising hyper-parameter landscape
-    for pca_n in [16, 32, 64]:
-        for c_value in [0.1, 1.0, 10.0]:
-            run = run_task_a(
-                base_a,
-                {
-                    "experiment_name": f"A_heatmap_p{pca_n}_C{c_value}",
-                    "data": {"subset_ratio": 1.0, "augmentation": {"enabled": False}},
-                    "features": {"method": "pca", "params": {"pca_n_components": pca_n}},
-                    "model": {"kernel": "rbf", "C": c_value, "gamma": "scale"},
-                },
-                study="A_heatmap",
-            )
-            records.extend(collect_record(run))
 
     # -----------------------------
     # Task A feature pipeline study (raw vs PCA vs HOG)
@@ -839,18 +613,7 @@ def main():
         )
         records.extend(collect_record(run))
 
-    for subset in [0.25, 0.5, 1.0]:
-        run = run_task_b(
-            base_b,
-            {
-                "experiment_name": f"B_subset_sub{subset}",
-                "data": {"subset_ratio": subset, "augmentation": {"enabled": True}},
-                "model": {"name": "SimpleCNN", "params": {"hidden_units": [32, 64, 128]}},
-                "training": {"epochs": 50, "early_stopping": {"enabled": True, "patience": 10}},
-            },
-            study="B_subset",
-        )
-        records.extend(collect_record(run))
+    # B_subset experiments removed (figures not used)
 
     df = pd.DataFrame(records)
     csv_path = TABLES_DIR / "experiments_summary.csv"
@@ -861,12 +624,7 @@ def main():
     _plot_task_b_ablation(df_test)
     _plot_cost_tradeoff(df_test)
     _write_best_table(df_test, TABLES_DIR / "tab_best_results.tex")
-    _plot_radar(df_test)
-    _plot_heatmap(df_test)
-    _plot_roc(a_base, b_base)
-    _plot_pr_curve(a_base, b_base)
     _plot_feature_pipeline(df_test)
-    _plot_b_subset(df_test)
 
 
 if __name__ == "__main__":
