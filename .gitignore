@@ -33,7 +33,8 @@ Thumbs.db
 .idea/
 
 # Data and experiment artifacts
-Datasets/
+Datasets/*
+!Datasets/.gitkeep
 A/A_results/
 B/B_results/
 *.pt
