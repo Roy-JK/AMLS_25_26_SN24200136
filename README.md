@@ -1,8 +1,9 @@
-# BreastMNIST Coursework Project
+# BreastMNIST Project
 
 This repository contains two reproducible pipelines for the BreastMNIST classification task and the LaTeX reports built from their outputs. Task A implements a classical SVM with configurable feature extractors, while Task B provides a CNN pipeline with training utilities and experiment automation.
 
 ## Project Organization
+
 - `main.py`: CLI entrypoint that dispatches to Task A or Task B based on the config `task_name`.
 - `A/`: Task A (SVM) code.
   - `A_config.yaml`: Default configuration for Task A.
@@ -25,31 +26,38 @@ This repository contains two reproducible pipelines for the BreastMNIST classifi
 - `Teacher's/`, `中文论文.docx`: Supplied reference material (not used by the code).
 
 ## Requirements
+
 Python 3.9+ with the following packages:
+
 - Core: `numpy`, `pandas`, `pyyaml`, `matplotlib`, `joblib`
 - Classical ML: `scikit-learn`, `scikit-image` (for HOG features)
 - Deep Learning: `torch`, `torchvision`, `medmnist`
 - Experiment linting/formatting (optional): `pylint`
 
 Install via pip:
+
 ```bash
 python3 -m pip install numpy pandas pyyaml matplotlib joblib scikit-learn scikit-image torch torchvision medmnist pylint
 ```
 
 ## Setup and Usage
+
 1. Ensure `Datasets/` exists (created automatically) and run from the repo root.
 2. Run both tasks sequentially with bundled configs and produce report assets (default):
    ```bash
    python main.py
    ```
+
    This loads `A/A_config.yaml` and `B/B_config.yaml`, saves results under `A_results/` and `B/B_results/`, and then runs `A/multi_exp.py` to regenerate report figures/tables. No CLI flags are needed.
 
 ## Outputs
+
 - Task A runs: `A_results/<run_id>/metrics.json`, `learning_curve.png`, confusion matrices, optional `svm_pipeline.joblib`.
 - Task B runs: `B_results/<run_id>/metrics.json`, `loss_curve.png`, `accuracy_curve.png`, confusion matrices, optional `best_model.pt`.
 - Reports include generated figures from `Report/generated/images/` and tables from `Report/generated/tables/`.
 
 ## Notes
+
 - BreastMNIST downloads automatically to `Datasets/BreastMNIST` if missing.
 - Configs expose `subset_ratio`, augmentation toggles, model hyperparameters, and checkpoint options.
 - All code comments and documentation are in English for clarity.
