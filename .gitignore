@@ -53,6 +53,7 @@ B/B_results/
 *.fls
 *.fdb_latexmk
 *.synctex.gz
+*.xdv
 *.nav
 *.snm
 *.bst
