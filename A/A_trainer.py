@@ -1,3 +1,6 @@
+"""Training and evaluation loop for Task A SVM experiments."""
+# pylint: disable=invalid-name,duplicate-code
+
 import copy
 from pathlib import Path
 from typing import Dict
@@ -31,6 +34,7 @@ def compute_learning_curve(
     x_train: np.ndarray,
     y_train: np.ndarray,
 ):
+    """Compute cross-validated learning curves for an estimator."""
     train_sizes, train_scores, val_scores = learning_curve(
         estimator,
         x_train,
@@ -52,6 +56,7 @@ def compute_learning_curve(
 
 
 def plot_learning_curve(curve_data, output_path: Path) -> None:
+    """Plot and save a learning curve figure."""
     plt.figure(figsize=(8, 5))
     plt.plot(curve_data["train_sizes"], curve_data["train_mean"], "o-", label="Train Score")
     plt.plot(curve_data["train_sizes"], curve_data["val_mean"], "o-", label="Validation Score")
@@ -85,6 +90,7 @@ def plot_confusion_matrices(
     output_dir: Path,
     labels=None,
 ) -> None:
+    """Plot raw and normalized confusion matrices for each split."""
     output_dir.mkdir(parents=True, exist_ok=True)
     labels = labels or [0, 1]
     label_names = {0: "malignant (0)", 1: "non-malignant (1)"}
@@ -112,6 +118,8 @@ def plot_confusion_matrices(
 
 
 def run_experiment(config: Dict, project_root: Path, config_path: Path) -> None:
+    """Train and evaluate the Task A SVM pipeline according to config."""
+    # pylint: disable=too-many-locals,too-many-statements
     print("[INFO][A] Starting SVM experiment...", flush=True)
     set_global_seed(int(config.get("random_seed", 42)))
     data_cfg = config.get("data", {})
@@ -125,7 +133,9 @@ def run_experiment(config: Dict, project_root: Path, config_path: Path) -> None:
     results_dir = results_root / run_id
     ensure_dir(results_dir)
 
-    dataset_root = (config_path.parent / data_cfg.get("dataset_root", "../Datasets/BreastMNIST")).resolve()
+    dataset_root = (
+        config_path.parent / data_cfg.get("dataset_root", "../Datasets/BreastMNIST")
+    ).resolve()
     print(f"[INFO][A] Loading BreastMNIST from {dataset_root}", flush=True)
     x_train, y_train, x_val, y_val, x_test, y_test = load_breastmnist_numpy(
         dataset_root=dataset_root,
@@ -139,11 +149,9 @@ def run_experiment(config: Dict, project_root: Path, config_path: Path) -> None:
         params = features_cfg.get("params", {}) or {}
         requested = int(params.get("pca_n_components", 50))
         flat_dim = int(np.prod(x_train.shape[1:]))
-        # learning_curve uses CV folds; smallest training subset ~= min(train_sizes) * (cv-1)/cv * len(train)
-        min_train_subset = max(
-            1,
-            int(np.floor(TRAIN_SIZES.min() * (CV_FOLDS - 1) / CV_FOLDS * len(x_train))),
-        )
+        # learning_curve uses CV folds; estimate smallest training subset to bound PCA dims.
+        min_subset = int(np.floor(TRAIN_SIZES.min() * (CV_FOLDS - 1) / CV_FOLDS * len(x_train)))
+        min_train_subset = max(1, min_subset)
         max_allowed = max(1, min(min_train_subset, flat_dim))
         resolved_pca = max(1, min(requested, max_allowed))
         params["pca_n_components"] = resolved_pca

@@ -1,1 +1,2 @@
-# Package marker for Task A modules.
+# pylint: skip-file
+"""Package marker for Task A modules."""

@@ -1,3 +1,6 @@
+"""Data loading and augmentation utilities for Task A (SVM)."""
+# pylint: disable=invalid-name,duplicate-code
+
 from pathlib import Path
 from typing import Dict, Tuple
 
@@ -9,6 +12,7 @@ from torchvision import transforms
 
 
 def _build_augmentations(aug_cfg: Dict) -> transforms.Compose:
+    """Create a torchvision augmentation pipeline from config."""
     pre_ops = []
     post_ops = []
     types = aug_cfg.get("types", [])
@@ -31,6 +35,7 @@ def _apply_augmentations(
     labels: np.ndarray,
     aug_cfg: Dict,
 ) -> Tuple[np.ndarray, np.ndarray]:
+    """Apply offline augmentations and concatenate to the dataset."""
     if not aug_cfg.get("enabled", False):
         return images, labels
 
@@ -85,6 +90,8 @@ def _resolve_dataset_root(dataset_root: Path) -> Path:
 def load_breastmnist_numpy(
     dataset_root: Path, subset_ratio: float, seed: int, aug_cfg: Dict
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Load BreastMNIST splits into numpy arrays with optional subsampling/augmentation."""
+    # pylint: disable=too-many-locals
     dataset_root = _resolve_dataset_root(Path(dataset_root))
     dataset_root.mkdir(parents=True, exist_ok=True)
 

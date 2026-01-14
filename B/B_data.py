@@ -1,3 +1,6 @@
+"""Data loading utilities for Task B (CNN)."""
+# pylint: disable=invalid-name,duplicate-code
+
 from pathlib import Path
 from typing import Dict, Tuple
 
@@ -8,6 +11,7 @@ from torchvision import transforms
 
 
 def _build_transforms(aug_cfg: Dict, is_train: bool) -> transforms.Compose:
+    """Create torchvision transforms for train/val/test based on config."""
     ops = []
     if is_train and aug_cfg.get("enabled", False):
         for aug in aug_cfg.get("types", []):
@@ -35,6 +39,7 @@ def _build_transforms(aug_cfg: Dict, is_train: bool) -> transforms.Compose:
 
 
 def _apply_subset(dataset, subset_ratio: float, seed: int):
+    """Optionally subsample a dataset by ratio with a fixed seed."""
     if subset_ratio >= 1.0:
         return dataset
     total = len(dataset)
@@ -72,6 +77,8 @@ def get_dataloaders(
     aug_cfg: Dict,
     seed: int,
 ) -> Tuple[DataLoader, DataLoader, DataLoader]:
+    """Build train/val/test dataloaders for BreastMNIST with optional subsampling."""
+    # pylint: disable=too-many-arguments,too-many-positional-arguments
     dataset_root = _resolve_dataset_root(Path(dataset_root))
     dataset_root.mkdir(parents=True, exist_ok=True)
 

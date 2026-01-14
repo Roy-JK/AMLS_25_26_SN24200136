@@ -1,6 +1,10 @@
+"""Feature extraction components for Task A."""
+# pylint: disable=invalid-name
+
 from typing import Any, Dict, Tuple
 
 import numpy as np
+from skimage.feature import hog  # pylint: disable=no-name-in-module
 from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.decomposition import PCA
 from sklearn.pipeline import Pipeline
@@ -11,10 +15,12 @@ from sklearn.svm import SVC
 class ImageFlattener(BaseEstimator, TransformerMixin):
     """Convert image tensors/arrays into 2D feature matrices."""
 
-    def fit(self, X: np.ndarray, y: np.ndarray = None) -> "ImageFlattener":
+    def fit(self, X: np.ndarray, y: np.ndarray = None) -> "ImageFlattener":  # pylint: disable=unused-argument
+        """No-op fit for compatibility with pipelines."""
         return self
 
     def transform(self, X: np.ndarray) -> np.ndarray:
+        """Reshape images to (n_samples, n_features)."""
         if X.ndim == 3:
             return X.reshape(len(X), -1)
         if X.ndim == 4:
@@ -35,17 +41,12 @@ class HOGExtractor(BaseEstimator, TransformerMixin):
         self.pixels_per_cell = tuple(pixels_per_cell)
         self.cells_per_block = tuple(cells_per_block)
 
-    def fit(self, X: np.ndarray, y: np.ndarray = None) -> "HOGExtractor":
+    def fit(self, X: np.ndarray, y: np.ndarray = None) -> "HOGExtractor":  # pylint: disable=unused-argument
+        """No-op fit to satisfy sklearn API."""
         return self
 
     def transform(self, X: np.ndarray) -> np.ndarray:
-        try:
-            from skimage.feature import hog
-        except ImportError as exc:
-            raise ImportError(
-                "scikit-image is required for HOG features. Install via `pip install scikit-image`."
-            ) from exc
-
+        """Compute HOG descriptors for each image."""
         features = []
         for img in X:
             if img.ndim == 3:
@@ -62,6 +63,7 @@ class HOGExtractor(BaseEstimator, TransformerMixin):
 
 
 def _get_scaler(name: str):
+    """Return a scaler instance given a config name."""
     if name == "standard":
         return StandardScaler()
     if name == "minmax":
@@ -72,6 +74,7 @@ def _get_scaler(name: str):
 
 
 def build_pipeline(features_cfg: Dict[str, Any], model_cfg: Dict[str, Any]) -> Pipeline:
+    """Build an sklearn pipeline combining feature extractor, scaler, and SVM."""
     steps = []
     method = features_cfg.get("method", "flatten")
     scaling = features_cfg.get("scaling", "standard")

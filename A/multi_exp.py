@@ -1,34 +1,26 @@
-"""
-Batch experiment runner and report artifact generator.
+"""Batch experiment runner and report artifact generator."""
 
-Covers:
-- Dataset overview plots.
-- Grid experiments for Task A (SVM) and Task B (CNN) along model capacity,
-  augmentation, and training budget knobs.
-- Aggregates metrics.json outputs into a CSV.
-- Produces summary plots for report usage.
-"""
-
+import json
 import time
 from copy import deepcopy
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
+import joblib
 import matplotlib.pyplot as plt
-import pandas as pd
 import numpy as np
-import yaml
+import pandas as pd
 import torch
+import torchvision.transforms as T
+import yaml
+from PIL import Image
 from medmnist import BreastMNIST
-from sklearn.metrics import roc_curve, auc, precision_recall_curve, average_precision_score
-import json
+from sklearn.metrics import auc, average_precision_score, precision_recall_curve, roc_curve
 
 from A.A_trainer import run_experiment as run_a
-from B.B_trainer import run_experiment as run_b
-from B.B_models import build_model as build_b_model
 from B.B_data import get_dataloaders
-from A.A_utils import ensure_dir as ensure_a_dir
-from B.B_utils import ensure_dir as ensure_b_dir
+from B.B_models import build_model as build_b_model
+from B.B_trainer import run_experiment as run_b
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 REPORT_ROOT = PROJECT_ROOT / "Report" / "generated"
@@ -60,16 +52,19 @@ FIG = {
 
 
 def ensure_dirs() -> None:
+    """Create image and table output directories."""
     IMAGES_DIR.mkdir(parents=True, exist_ok=True)
     TABLES_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def load_yaml(path: Path) -> Dict[str, Any]:
+    """Load a YAML file into a Python dict."""
     with path.open("r", encoding="utf-8") as f:
         return yaml.safe_load(f)
 
 
 def deep_update(target: Dict[str, Any], updates: Dict[str, Any]) -> Dict[str, Any]:
+    """Recursively merge updates into a target dictionary."""
     for k, v in updates.items():
         if isinstance(v, dict) and isinstance(target.get(k), dict):
             target[k] = deep_update(target[k], v)
@@ -79,6 +74,7 @@ def deep_update(target: Dict[str, Any], updates: Dict[str, Any]) -> Dict[str, An
 
 
 def latest_run_dir(root: Path, prefix: str) -> Path:
+    """Return the most recent run directory matching a prefix."""
     if not root.exists():
         raise FileNotFoundError(f"Results root not found: {root}")
     candidates = [p for p in root.iterdir() if p.is_dir() and p.name.startswith(prefix)]
@@ -88,12 +84,14 @@ def latest_run_dir(root: Path, prefix: str) -> Path:
 
 
 def dataset_overview() -> None:
+    """Generate dataset distribution plot and sample grid."""
     ds_root = PROJECT_ROOT / "Datasets" / "BreastMNIST"
     ds = BreastMNIST(split="train", download=True, root=ds_root, transform=None)
     val_ds = BreastMNIST(split="val", download=True, root=ds_root, transform=None)
     test_ds = BreastMNIST(split="test", download=True, root=ds_root, transform=None)
 
     def series_counts(d):
+        """Count labels for a split as a sorted Series."""
         s = pd.Series(d.labels.squeeze())
         return s.value_counts().sort_index()
 
@@ -122,20 +120,19 @@ def dataset_overview() -> None:
 
 
 def _copy_if_exists(src: Path, dst: Path) -> None:
+    """Copy file if present (no-op when missing)."""
     if src.exists():
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_bytes(src.read_bytes())
 
 
 def _sample_grid() -> None:
-    """Qualitative sample grid: benign vs malignant, with and without augmentation."""
+    """Create a qualitative grid comparing raw vs augmented samples."""
     ds_root = PROJECT_ROOT / "Datasets" / "BreastMNIST"
     ds = BreastMNIST(split="train", download=True, root=ds_root, transform=None)
 
     benign = [img for img, label in zip(ds.imgs, ds.labels.squeeze()) if label == 1][:4]
     malignant = [img for img, label in zip(ds.imgs, ds.labels.squeeze()) if label == 0][:4]
-
-    import torchvision.transforms as T
 
     aug = T.Compose(
         [
@@ -147,8 +144,7 @@ def _sample_grid() -> None:
     )
 
     def to_tensor(img):
-        import PIL.Image as Image
-
+        """Apply augmentation pipeline and return numpy array."""
         if img.ndim == 2:
             pil = Image.fromarray(img.astype(np.uint8), mode="L")
         else:
@@ -184,6 +180,7 @@ def _sample_grid() -> None:
 def run_task_a(
     base_cfg: Dict[str, Any], overrides: Dict[str, Any], study: str
 ) -> Dict[str, Any]:
+    """Run a single Task A (SVM) experiment with overrides."""
     cfg = deepcopy(base_cfg)
     cfg = deep_update(cfg, overrides)
     cfg["experiment_name"] = cfg.get("experiment_name", "SVM")
@@ -207,6 +204,7 @@ def run_task_a(
 def run_task_b(
     base_cfg: Dict[str, Any], overrides: Dict[str, Any], study: str
 ) -> Dict[str, Any]:
+    """Run a single Task B (CNN) experiment with overrides."""
     cfg = deepcopy(base_cfg)
     cfg = deep_update(cfg, overrides)
     cfg["experiment_name"] = cfg.get("experiment_name", "CNN")
@@ -228,11 +226,13 @@ def run_task_b(
 
 
 def _count_b_params(model_name: str, params: Dict[str, Any]) -> int:
+    """Count trainable parameters for a Task B model instance."""
     model = build_b_model(model_name, params)
     return int(sum(p.numel() for p in model.parameters() if p.requires_grad))
 
 
 def collect_record(run: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Flatten a run's metrics into row records for analysis."""
     task = run["task"]
     cfg = run["config"]
     metrics = run["metrics"]
@@ -282,11 +282,12 @@ def collect_record(run: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 def _plot_task_a_ablation(df_test: pd.DataFrame) -> None:
+    """Plot Task A ablations for capacity, budget, and augmentation."""
     cap = df_test[(df_test["task"] == "A") & (df_test["study"] == "A_capacity")].copy()
     bud = df_test[(df_test["task"] == "A") & (df_test["study"] == "A_budget")].copy()
     aug = df_test[(df_test["task"] == "A") & (df_test["study"] == "A_augmentation")].copy()
 
-    fig, axes = plt.subplots(1, 3, figsize=(12, 3.5))
+    _fig, axes = plt.subplots(1, 3, figsize=(12, 3.5))
 
     # Capacity: accuracy vs C
     if not cap.empty:
@@ -323,11 +324,12 @@ def _plot_task_a_ablation(df_test: pd.DataFrame) -> None:
 
 
 def _plot_task_b_ablation(df_test: pd.DataFrame) -> None:
+    """Plot Task B ablations for capacity, epochs, and augmentation."""
     cap = df_test[(df_test["task"] == "B") & (df_test["study"] == "B_capacity")].copy()
     bud = df_test[(df_test["task"] == "B") & (df_test["study"] == "B_budget")].copy()
     aug = df_test[(df_test["task"] == "B") & (df_test["study"] == "B_augmentation")].copy()
 
-    fig, axes = plt.subplots(1, 3, figsize=(12, 3.5))
+    _fig, axes = plt.subplots(1, 3, figsize=(12, 3.5))
 
     # Capacity: accuracy vs param_count (log)
     if not cap.empty:
@@ -364,6 +366,7 @@ def _plot_task_b_ablation(df_test: pd.DataFrame) -> None:
 
 
 def _plot_cost_tradeoff(df_test: pd.DataFrame) -> None:
+    """Scatter accuracy against runtime for both tasks."""
     df = df_test.copy()
     df = df.dropna(subset=["run_time_sec", "accuracy"])
     if df.empty:
@@ -385,6 +388,7 @@ def _plot_cost_tradeoff(df_test: pd.DataFrame) -> None:
 
 
 def _write_best_table(df_test: pd.DataFrame, out_path: Path) -> None:
+    """Write LaTeX table for best-performing model per task."""
     best = (
         df_test.sort_values(["task", "accuracy"], ascending=[True, False])
         .groupby("task")
@@ -401,9 +405,11 @@ def _write_best_table(df_test: pd.DataFrame, out_path: Path) -> None:
     lines.append("\\midrule")
     for _, row in best.iterrows():
         model_name = "SVM" if row["task"] == "A" else str(row.get("model", "CNN"))
-        lines.append(
-            f"{model_name} & {row['accuracy']:.2f} & {row['precision']:.2f} & {row['recall']:.2f} & {row['f1']:.2f} \\\\"
+        row_str = (
+            f"{model_name} & {row['accuracy']:.2f} & {row['precision']:.2f} "
+            f"& {row['recall']:.2f} & {row['f1']:.2f} \\\\"
         )
+        lines.append(row_str)
     lines.append("\\bottomrule")
     lines.append("\\end{tabularx}")
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -411,6 +417,7 @@ def _write_best_table(df_test: pd.DataFrame, out_path: Path) -> None:
 
 
 def _plot_radar(df_test: pd.DataFrame) -> None:
+    """Plot radar chart comparing best Task A vs Task B metrics."""
     best = (
         df_test.sort_values(["task", "accuracy"], ascending=[True, False])
         .groupby("task")
@@ -428,7 +435,8 @@ def _plot_radar(df_test: pd.DataFrame) -> None:
         rows.append((row["task"], vals))
     data = np.array([r[1] for r in rows], dtype=float)
     # normalise per metric
-    data_norm = data / data.max(axis=0, keepdims=True)
+    max_vals = np.max(data, axis=0, keepdims=True)
+    data_norm = data / max_vals
     labels = metrics
     angles = np.linspace(0, 2 * np.pi, len(labels), endpoint=False).tolist()
     angles += angles[:1]
@@ -452,6 +460,7 @@ def _plot_radar(df_test: pd.DataFrame) -> None:
 
 
 def _plot_heatmap(df_test: pd.DataFrame) -> None:
+    """Plot accuracy heatmap for PCA dims vs C (Task A)."""
     sub = df_test[(df_test["task"] == "A") & (df_test["study"] == "A_heatmap")].copy()
     if sub.empty:
         return
@@ -468,6 +477,7 @@ def _plot_heatmap(df_test: pd.DataFrame) -> None:
 
 
 def _plot_roc(a_run: Dict[str, Any], b_run: Dict[str, Any]) -> None:
+    """Plot ROC curves for SVM and CNN runs."""
     labels_a, probs_a = _svm_scores(a_run)
     labels_b, probs_b = _cnn_scores(b_run)
     plt.figure(figsize=(6, 5))
@@ -491,8 +501,9 @@ def _plot_roc(a_run: Dict[str, Any], b_run: Dict[str, Any]) -> None:
 
 
 def _plot_pr_curve(a_run: Dict[str, Any], b_run: Dict[str, Any]) -> None:
-    """Precision-Recall curves for class-imbalance friendly evaluation."""
+    """Plot precision-recall curves for SVM and CNN runs."""
     def pr_from_probs(labels, probs, label):
+        """Build PR arrays and average precision for a model."""
         if labels is None:
             return None
         precision, recall, _ = precision_recall_curve(labels, probs)
@@ -525,8 +536,7 @@ def _plot_pr_curve(a_run: Dict[str, Any], b_run: Dict[str, Any]) -> None:
 
 
 def _svm_scores(run: Dict[str, Any]) -> Tuple[np.ndarray, np.ndarray]:
-    import joblib
-
+    """Load SVM pipeline and return labels/probabilities on test split."""
     model_path = Path(run["run_dir"]) / "svm_pipeline.joblib"
     if not model_path.exists():
         return None, None
@@ -540,10 +550,11 @@ def _svm_scores(run: Dict[str, Any]) -> Tuple[np.ndarray, np.ndarray]:
 
 
 def _cnn_scores(run: Dict[str, Any]) -> Tuple[np.ndarray, np.ndarray]:
+    """Load CNN checkpoint and return labels/probabilities on test split."""
     cfg = run["config"]
     ds_root = Path(run["metrics"]["dataset_root"])
     # build loaders without augmentation
-    train_loader, val_loader, test_loader = get_dataloaders(
+    _, _, test_loader = get_dataloaders(
         dataset_root=ds_root,
         batch_size=int(cfg.get("data", {}).get("batch_size", 32)),
         num_workers=int(cfg.get("data", {}).get("num_workers", 0)),
@@ -569,6 +580,7 @@ def _cnn_scores(run: Dict[str, Any]) -> Tuple[np.ndarray, np.ndarray]:
 
 
 def _plot_feature_pipeline(df_test: pd.DataFrame) -> None:
+    """Compare Task A feature pipelines on accuracy/F1/runtime."""
     sub = df_test[(df_test["task"] == "A") & (df_test["study"] == "A_features")].copy()
     if sub.empty:
         return
@@ -579,7 +591,7 @@ def _plot_feature_pipeline(df_test: pd.DataFrame) -> None:
         .agg({"accuracy": "mean", "f1": "mean", "run_time_sec": "mean"})
         .reset_index()
     )
-    fig, ax1 = plt.subplots(figsize=(6, 4))
+    _fig, ax1 = plt.subplots(figsize=(6, 4))
     width = 0.35
     x = np.arange(len(metrics))
     ax1.bar(x - width / 2, metrics["accuracy"], width=width, label="Accuracy")
@@ -602,6 +614,7 @@ def _plot_feature_pipeline(df_test: pd.DataFrame) -> None:
 
 
 def _plot_b_subset(df_test: pd.DataFrame) -> None:
+    """Plot Task B performance as subset_ratio varies."""
     sub = df_test[(df_test["task"] == "B") & (df_test["study"] == "B_subset")].copy()
     if sub.empty:
         return
@@ -620,6 +633,8 @@ def _plot_b_subset(df_test: pd.DataFrame) -> None:
 
 
 def main():
+    """Entry point to generate experiments, figures, and tables."""
+    # pylint: disable=too-many-locals,too-many-statements
     ensure_dirs()
     dataset_overview()
 
@@ -677,14 +692,14 @@ def main():
     # -----------------------------
     # Task A sweeps
     # -----------------------------
-    for C in [0.1, 1.0, 10.0]:
+    for c_value in [0.1, 1.0, 10.0]:
         run = run_task_a(
             base_a,
             {
-                "experiment_name": f"A_cap_C{C}",
+                "experiment_name": f"A_cap_C{c_value}",
                 "data": {"subset_ratio": 1.0, "augmentation": {"enabled": False}},
                 "features": {"method": "pca", "params": {"pca_n_components": 50}},
-                "model": {"kernel": "rbf", "C": C, "gamma": "scale"},
+                "model": {"kernel": "rbf", "C": c_value, "gamma": "scale"},
             },
             study="A_capacity",
         )
@@ -718,14 +733,14 @@ def main():
 
     # Heatmap sweep (PCA dims x C) for visualising hyper-parameter landscape
     for pca_n in [16, 32, 64]:
-        for C in [0.1, 1.0, 10.0]:
+        for c_value in [0.1, 1.0, 10.0]:
             run = run_task_a(
                 base_a,
                 {
-                    "experiment_name": f"A_heatmap_p{pca_n}_C{C}",
+                    "experiment_name": f"A_heatmap_p{pca_n}_C{c_value}",
                     "data": {"subset_ratio": 1.0, "augmentation": {"enabled": False}},
                     "features": {"method": "pca", "params": {"pca_n_components": pca_n}},
-                    "model": {"kernel": "rbf", "C": C, "gamma": "scale"},
+                    "model": {"kernel": "rbf", "C": c_value, "gamma": "scale"},
                 },
                 study="A_heatmap",
             )
@@ -767,12 +782,25 @@ def main():
     # -----------------------------
     capacity_models = [
         ("LeNet", {"input_channels": 1, "num_classes": 2}),
-        ("SimpleCNN", {"input_channels": 1, "num_classes": 2, "hidden_units": [16, 32, 64]}),
-        ("SimpleCNN", {"input_channels": 1, "num_classes": 2, "hidden_units": [32, 64, 128]}),
-        ("SimpleCNN", {"input_channels": 1, "num_classes": 2, "hidden_units": [64, 128, 256]}),
+        (
+            "SimpleCNN",
+            {"input_channels": 1, "num_classes": 2, "hidden_units": [16, 32, 64]},
+        ),
+        (
+            "SimpleCNN",
+            {"input_channels": 1, "num_classes": 2, "hidden_units": [32, 64, 128]},
+        ),
+        (
+            "SimpleCNN",
+            {"input_channels": 1, "num_classes": 2, "hidden_units": [64, 128, 256]},
+        ),
     ]
     for name, params in capacity_models:
-        tag = name if name != "SimpleCNN" else "SimpleCNN_" + "-".join(map(str, params["hidden_units"]))
+        tag = (
+            name
+            if name != "SimpleCNN"
+            else "SimpleCNN_" + "-".join(map(str, params["hidden_units"]))
+        )
         run = run_task_b(
             base_b,
             {

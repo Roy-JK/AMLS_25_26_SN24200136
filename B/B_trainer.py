@@ -1,3 +1,6 @@
+"""Training and evaluation loop for Task B CNN experiments."""
+# pylint: disable=invalid-name,duplicate-code
+
 from pathlib import Path
 from typing import Dict, Tuple
 
@@ -21,12 +24,14 @@ from .B_utils import (
 
 
 def _get_device(device_name: str) -> torch.device:
+    """Resolve a torch device, falling back to CPU if unavailable."""
     if device_name.startswith("cuda") and torch.cuda.is_available():
         return torch.device(device_name)
     return torch.device("cpu")
 
 
 def _build_optimizer(name: str, params, lr: float):
+    """Instantiate an optimizer by name."""
     name = name.lower()
     if name == "adam":
         return torch.optim.Adam(params, lr=lr)
@@ -37,7 +42,10 @@ def _build_optimizer(name: str, params, lr: float):
     raise ValueError(f"Unsupported optimizer: {name}")
 
 
-def _train_one_epoch(model, loader, criterion, optimizer, device) -> Tuple[float, float]:
+def _train_one_epoch(  # pylint: disable=too-many-locals
+    model, loader, criterion, optimizer, device
+) -> Tuple[float, float]:
+    """Train for one epoch and return average loss and accuracy."""
     model.train()
     total_loss = 0.0
     correct = 0
@@ -60,7 +68,10 @@ def _train_one_epoch(model, loader, criterion, optimizer, device) -> Tuple[float
     return avg_loss, accuracy
 
 
-def _evaluate(model, loader, criterion, device) -> Tuple[float, float, list, list]:
+def _evaluate(  # pylint: disable=too-many-locals
+    model, loader, criterion, device
+) -> Tuple[float, float, list, list]:
+    """Evaluate model on a loader and return loss, accuracy, preds, labels."""
     model.eval()
     total_loss = 0.0
     correct = 0
@@ -86,6 +97,7 @@ def _evaluate(model, loader, criterion, device) -> Tuple[float, float, list, lis
 
 
 def _plot_curves(history: Dict, output_dir: Path) -> None:
+    """Plot and save loss/accuracy curves."""
     output_dir.mkdir(parents=True, exist_ok=True)
 
     plt.figure(figsize=(8, 5))
@@ -118,6 +130,7 @@ def _plot_confusion_matrices(
     output_dir: Path,
     labels=None,
 ) -> None:
+    """Plot raw and normalized confusion matrices per split."""
     output_dir.mkdir(parents=True, exist_ok=True)
     labels = labels or [0, 1]
     label_names = {0: "malignant (0)", 1: "non-malignant (1)"}
@@ -145,6 +158,8 @@ def _plot_confusion_matrices(
 
 
 def run_experiment(config: Dict, project_root: Path, config_path: Path) -> None:
+    """Train and evaluate the Task B CNN according to config."""
+    # pylint: disable=too-many-locals,too-many-statements
     print("[INFO][B] Starting CNN experiment...", flush=True)
     set_global_seed(int(config.get("random_seed", 42)))
     data_cfg = config.get("data", {})
@@ -160,7 +175,9 @@ def run_experiment(config: Dict, project_root: Path, config_path: Path) -> None:
     results_dir = results_root / run_id
     ensure_dir(results_dir)
 
-    dataset_root = (config_path.parent / data_cfg.get("dataset_root", "../Datasets/BreastMNIST")).resolve()
+    dataset_root = (
+        config_path.parent / data_cfg.get("dataset_root", "../Datasets/BreastMNIST")
+    ).resolve()
     print(f"[INFO][B] Preparing dataloaders from {dataset_root}", flush=True)
     train_loader, val_loader, test_loader = get_dataloaders(
         dataset_root=dataset_root,
@@ -224,7 +241,7 @@ def run_experiment(config: Dict, project_root: Path, config_path: Path) -> None:
     val_loss, val_acc, val_preds, val_labels = _evaluate(
         model, val_loader, criterion, device
     )
-    test_loss, test_acc, test_preds, test_labels = _evaluate(
+    test_loss, _test_acc, test_preds, test_labels = _evaluate(  # pylint: disable=unused-variable
         model, test_loader, criterion, device
     )
 

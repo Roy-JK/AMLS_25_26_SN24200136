@@ -1,27 +1,32 @@
+"""CLI entrypoint for running Task A or Task B experiments."""
+
 import argparse
 from pathlib import Path
 import sys
+
 import yaml
+
+from A.A_trainer import run_experiment as run_a
+from B.B_trainer import run_experiment as run_b
 
 
 def load_config(config_path: Path) -> dict:
+    """Load a YAML config file into a dictionary."""
     with config_path.open("r", encoding="utf-8") as f:
         return yaml.safe_load(f)
 
 
 def dispatch_task(task_name: str):
+    """Return the experiment runner function for the requested task."""
     if task_name.lower().startswith("a"):
-        from A.A_trainer import run_experiment as run_a
-
         return run_a
     if task_name.lower().startswith("b"):
-        from B.B_trainer import run_experiment as run_b
-
         return run_b
     raise ValueError(f"Unsupported task_name: {task_name}")
 
 
 def run_single(task_name: str, config_path: Path, project_root: Path) -> None:
+    """Run a single task using the provided config and project root."""
     if not config_path.exists():
         raise FileNotFoundError(f"Config file not found: {config_path}")
     config = load_config(config_path)
@@ -37,6 +42,7 @@ def run_single(task_name: str, config_path: Path, project_root: Path) -> None:
 
 
 def main():
+    """Parse CLI arguments and invoke Task A/B runners."""
     parser = argparse.ArgumentParser(
         description="AMLS Coursework Runner",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
@@ -78,6 +84,6 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except Exception as exc:
+    except Exception as exc:  # pylint: disable=broad-exception-caught
         print(f"[ERROR] {exc}", file=sys.stderr)
         sys.exit(1)

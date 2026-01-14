@@ -1,12 +1,17 @@
+"""Model definitions for Task B CNN experiments."""
+# pylint: disable=invalid-name
+
 from typing import Dict
 
-import torch
 from torch import nn
 from torchvision import models
 
 
 class SimpleCNN(nn.Module):
+    """Lightweight CNN with three conv blocks and a small classifier."""
+
     def __init__(self, input_channels: int, num_classes: int, hidden_units, dropout_rate: float):
+        """Init layers with specified channel widths and dropout."""
         super().__init__()
         h1, h2, h3 = hidden_units
         self.features = nn.Sequential(
@@ -30,12 +35,16 @@ class SimpleCNN(nn.Module):
         )
 
     def forward(self, x):
+        """Forward pass producing class logits."""
         x = self.features(x)
         return self.classifier(x)
 
 
 class LeNet(nn.Module):
+    """Classic LeNet-style CNN for small grayscale images."""
+
     def __init__(self, input_channels: int, num_classes: int):
+        """Init LeNet feature extractor and classifier heads."""
         super().__init__()
         self.features = nn.Sequential(
             nn.Conv2d(input_channels, 6, kernel_size=5),
@@ -55,11 +64,13 @@ class LeNet(nn.Module):
         )
 
     def forward(self, x):
+        """Forward pass producing class logits."""
         x = self.features(x)
         return self.classifier(x)
 
 
 def build_model(name: str, params: Dict) -> nn.Module:
+    """Factory to build supported CNN architectures by name."""
     name = name.lower()
     if name == "simplecnn":
         hidden_units = params.get("hidden_units", [32, 64, 128])
